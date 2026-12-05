@@ -71,6 +71,10 @@ export async function entrar(_: EstadoLogin, formData: FormData): Promise<Estado
   jar.set(COOKIE_INATIVIDADE_MIN, String(inatividade), opcoes);
   jar.set(COOKIE_ULTIMA_ATIVIDADE, String(Date.now()), opcoes);
 
+  // Quem ativou a verificação em duas etapas ainda precisa informar o código
+  const { data: nivel } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (nivel?.nextLevel === "aal2" && nivel.currentLevel !== "aal2") redirect("/login/verificacao");
+
   redirect(rotaInicial(perfil!));
 }
 

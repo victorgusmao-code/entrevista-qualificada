@@ -18,7 +18,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/beneficiario
     .maybeSingle();
   if (!e?.gravacao_path) return new NextResponse("Não encontrado", { status: 404 });
   const { data, error } = await supabase.storage.from("gravacoes").createSignedUrl(e.gravacao_path, 300);
-  if (error || !data) return new NextResponse("Não encontrado", { status: 404 });
+  if (error || !data) return new NextResponse("Arquivo indisponível. Ele pode ter sido descartado pela política de retenção.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
   await supabase.rpc("registrar_auditoria", {
     p_acao: "download",
     p_entidade: "entrevista",

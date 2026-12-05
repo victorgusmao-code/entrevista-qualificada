@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { COOKIE_INATIVIDADE_MIN, COOKIE_ULTIMA_ATIVIDADE, INATIVIDADE_PADRAO_MIN } from "@/lib/auth/constantes";
 
-const ROTAS_PUBLICAS = ["/login", "/recuperar-senha", "/redefinir-senha", "/auth/callback", "/assinar"];
+const ROTAS_PUBLICAS = ["/login", "/recuperar-senha", "/redefinir-senha", "/auth/callback", "/assinar", "/api/rotinas"];
 
 function ehPublica(caminho: string) {
   return ROTAS_PUBLICAS.some((r) => caminho === r || caminho.startsWith(r + "/"));
@@ -54,6 +54,20 @@ export async function proxy(request: NextRequest) {
     resposta.cookies.getAll().forEach((c) => redirecionamento.cookies.set(c));
     redirecionamento.cookies.delete(COOKIE_ULTIMA_ATIVIDADE);
     return redirecionamento;
+  }
+
+  // Verificação em duas etapas pendente: só a tela do código fica acessível.
+  // (O banco também nega dados a sessões sem o 2FA; ver sessao_com_2fa_valida.)
+  if (!ehPublica(caminho)) {
+    const { data: nivel } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (nivel?.nextLevel === "aal2" && nivel.currentLevel !== "aal2") {
+      const url = request.nextUrl.clone();
+      url.pathname = "/login/verificacao";
+      url.search = "";
+      const redirecionamento = NextResponse.redirect(url);
+      resposta.cookies.getAll().forEach((c) => redirecionamento.cookies.set(c));
+      return redirecionamento;
+    }
   }
 
   if (!ehPublica(caminho) || caminho === "/login") {

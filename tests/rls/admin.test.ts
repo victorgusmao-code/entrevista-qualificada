@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clienteComo, TABELAS_CADASTRO, TABELAS_SAUDE } from "../helpers/supabase";
+import { clienteComo, TABELAS_CADASTRO, TABELAS_SAUDE, USUARIOS } from "../helpers/supabase";
 
 describe("RLS: perfil Administrador", () => {
   it.each([...TABELAS_SAUDE, ...TABELAS_CADASTRO])("recebe zero linhas em %s", async (tabela) => {
@@ -18,7 +18,9 @@ describe("RLS: perfil Administrador", () => {
   it("lê e gerencia usuários", async () => {
     const db = await clienteComo("admin");
     const { data } = await db.from("usuario").select("id, perfil");
-    expect(data!.length).toBe(5);
+    // os 5 do seed (outros testes podem ter criado mais)
+    const ids = data!.map((u) => u.id);
+    for (const u of Object.values(USUARIOS)) expect(ids).toContain(u.id);
   });
 
   it("não lê arquivos dos buckets de saúde", async () => {

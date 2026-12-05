@@ -14,7 +14,7 @@ Stack: Next.js 16 (App Router) + TypeScript + Tailwind + componentes no padrão 
 | 4. Entrevista e retificação | Roteiro, gravação, retificação, DLP/CID, Termo de CPT | Concluída |
 | 5. Assinatura | Página pública, código, evidências, PDF com hash, dossiê | Concluída |
 | 6. Comercial, indicadores, configurações | Painel, dashboard, telas de configuração e usuários | Concluída |
-| 7. Endurecimento | E2E completos, revisão de segurança, deploy | A fazer |
+| 7. Endurecimento | E2E completos, revisão de segurança, deploy | Concluída |
 
 ## Rodando localmente
 
@@ -55,12 +55,16 @@ pnpm cid10:carregar <pasta-descompactada>
 ## Testes
 
 ```bash
-pnpm test                                   # Vitest: RLS por perfil, regras do banco, regras puras
-pnpm test:e2e                               # Playwright: login e layout por perfil (sobe o app com pnpm start após pnpm build)
+npx supabase db reset                       # os testes de banco partem do seed limpo
+pnpm test                                   # Vitest: RLS por perfil, regras do banco, revisão do catálogo, retenção, 2FA
+pnpm build && pnpm test:e2e                 # Playwright: fluxos principais, com o app rodando em modo produção
 CHROME_PATH=/usr/bin/google-chrome pnpm test:e2e   # se o Chromium do Playwright não puder ser baixado
+pnpm verificar:bundle                       # depois do build: nenhum segredo do servidor no JavaScript do navegador
 ```
 
-Os testes de Vitest rodam contra o Supabase local (precisa de `npx supabase start` e `.env.local`).
+Os testes rodam contra o Supabase local (precisa de `npx supabase start` e `.env.local` com `CRON_SECRET`). Rode `npx supabase db reset` antes do Vitest se o banco já foi usado por outros testes.
+
+O E2E `tests/e2e/fase7.spec.ts` percorre a jornada completa: cadastro manual, declaração original, agendamento, entrevista com gravação, retificação com DLP e CID, Termo de CPT, envio, assinatura no celular com código e, por fim, o Comercial vendo "Concluída com CPT" sem nenhum dado de saúde.
 
 ## Segurança e acesso
 
@@ -71,6 +75,10 @@ Os testes de Vitest rodam contra o Supabase local (precisa de `npx supabase star
 - **Regras garantidas no banco**: declaração original (versão 1) imutável (RN03), versões sequenciais e alterações só por INSERT (RN04), DLP confirmada exige CID-10 válido (RN06), termo só com DLP confirmada (RN07), bloqueio após assinatura (RN16), status só muda pela função `mudar_status` validando `transicao_status` e com histórico (RN15), reabertura de status final só pela Gestão com justificativa.
 - **Auditoria**: `log_auditoria` aceita apenas INSERT (trigger bloqueia UPDATE, DELETE e TRUNCATE inclusive para a service_role). Escritas nas tabelas sensíveis são registradas automaticamente, sem copiar o conteúdo de saúde. Visualizações e downloads são registrados pela aplicação com `registrar_auditoria()`.
 - **Storage**: buckets privados `gravacoes` e `documentos`, caminho `<beneficiario_id>/<arquivo>`, leitura só para quem pode ver a saúde do beneficiário, download por URL assinada (Fase 4/5).
+- **Revisão automática do banco** (`tests/regras/fase7-seguranca.test.ts`): toda tabela com RLS ligado, forçado e com política; o papel `anon` não executa nenhuma função nem lê nenhuma tabela; toda função `security definer` fixa o `search_path`; funções da página pública e da retenção só rodam com a service_role; a única view que ignora o RLS é a do Comercial, e ela filtra por perfil; buckets privados com limite de tamanho.
+- **Verificação em duas etapas (TOTP)**: qualquer usuário ativa em "Segurança da conta" (menu lateral), com Google Authenticator, Microsoft Authenticator ou similar. Recomendada para a Gestão, que vê um aviso enquanto não ativar. Com o 2FA ativo, o login pede o código e nenhuma tela interna abre antes dele. O banco também nega dados a sessões sem o código (`sessao_com_2fa_valida` dentro de `perfil_atual`), então nem a API direta passa.
+- **Cabeçalhos HTTP** (`next.config.ts`): HSTS, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` e CSP com `frame-ancestors 'none'`, `form-action 'self'` e `object-src 'none'`. A página `/assinar` não envia Referer e não fica em cache, porque o token está na URL.
+- **Retenção e descarte**: parâmetros `retencao_gravacoes_meses` e `retencao_documentos_meses` (em branco = não descarta, até o jurídico e o DPO definirem). A rotina `/api/rotinas/retencao` roda todo dia às 03:00 (Vercel Cron, `vercel.json`), só com o `CRON_SECRET`. Ela apaga do Storage os arquivos de beneficiários em status final cujo prazo, contado da entrada no status final, venceu, e registra cada arquivo em `descarte_registro` e um resumo no log. A Gestão vê os últimos descartes em Configurações > Parâmetros. Link para arquivo descartado mostra "Arquivo indisponível".
 - **Login**: e-mail e senha individuais, cadastro público desativado, senha forte (10+ caracteres com maiúscula, minúscula e número), bloqueio após tentativas erradas, expiração por inatividade e 2FA TOTP habilitado no Auth. Prazos e limites ficam na tabela `parametro`.
 
 ## Importação de planilha
@@ -141,8 +149,36 @@ WhatsApp, e-mail, SMS, assinatura e agenda ficam atrás de interfaces em `src/li
 
 ## Variáveis de ambiente
 
-Veja `.env.example`. A `SUPABASE_SERVICE_ROLE_KEY` é usada só no servidor e nunca deve ir para o navegador nem para o repositório.
+Modelo em `.env.example`. Em desenvolvimento ficam em `.env.local` (fora do Git). Em produção, cadastre no painel da Vercel.
+
+| Variável | Onde é usada | Observação |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | navegador e servidor | URL do projeto Supabase |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | navegador e servidor | chave pública (anon). Sozinha não lê nada: tudo depende de login e RLS |
+| `SUPABASE_SERVICE_ROLE_KEY` | só servidor | ignora o RLS. Nunca no navegador nem no repositório. `pnpm verificar:bundle` confere |
+| `NEXT_PUBLIC_APP_URL` | servidor | endereço público do sistema, usado no link de assinatura |
+| `CRON_SECRET` | servidor | 32+ caracteres aleatórios (`openssl rand -hex 32`). A Vercel envia no agendamento da retenção |
+| `EMAIL_ADAPTER`, `WHATSAPP_ADAPTER`, `SMS_ADAPTER` | servidor | `fake` até a escolha dos provedores |
+| `ASSINATURA_ADAPTER` | servidor | `propria` (assinatura eletrônica do próprio sistema) |
+
+## Deploy (Supabase em São Paulo + Vercel)
+
+1. **Supabase**: crie um projeto na região **South America (São Paulo), sa-east-1**, de preferência no plano pago (backups diários e sem pausa por inatividade). Guarde a senha do banco.
+2. **Banco**: na pasta do projeto, `npx supabase login`, `npx supabase link --project-ref <ref-do-projeto>` e `npx supabase db push`. Isso aplica as migrations. **Não** rode o `seed.sql` em produção, porque ele cria usuários de teste com senha conhecida. Cadastre operadoras, modelos, roteiros e status pela tela de Configurações, ou com um seed próprio de produção.
+3. **CID-10 completo**: importe a tabela oficial (ver "Tabela CID-10 completa").
+4. **Auth** (painel do Supabase > Authentication):
+   - desligue o cadastro público (*Allow new users to sign up*);
+   - senha mínima de 10 caracteres, com minúscula, maiúscula e número;
+   - ative MFA por TOTP;
+   - *Site URL* = `NEXT_PUBLIC_APP_URL` e, em *Redirect URLs*, `https://<seu-dominio>/auth/callback`;
+   - configure um SMTP próprio (o e-mail padrão do Supabase tem limite baixo e serve só para testes de recuperação de senha).
+5. **Primeiro usuário**: em Authentication > Users, crie o usuário da Gestão e insira a linha correspondente em `public.usuario` pelo SQL Editor (`insert into public.usuario (id, nome, email, perfil) values ('<id do Auth>', 'Nome', 'email', 'gestao');`). Os demais usuários são criados pela tela Usuários.
+6. **Vercel**: importe o repositório, região de funções **São Paulo (gru1)** (já definida em `vercel.json`), cadastre as variáveis da tabela acima e faça o deploy. O agendamento da retenção vem do `vercel.json`. Use um plano que permita uso comercial.
+7. **Domínio**: aponte o domínio da empresa para a Vercel (HTTPS automático) e use esse endereço em `NEXT_PUBLIC_APP_URL` e no *Site URL* do Supabase.
+8. **Conferência final**: entre com o usuário da Gestão, ative a verificação em duas etapas, crie um entrevistador e faça uma jornada de teste com dados fictícios. Depois apague esses dados de teste.
+
+**Antes de usar com dados reais:** escolher os provedores de e-mail, WhatsApp e SMS (hoje `fake`, não enviam nada) e definir com o jurídico e o DPO os prazos de retenção.
 
 ## Pontos em aberto (valores provisórios)
 
-Colunas do relatório da Planium, modelos reais de declaração/termo/roteiro por operadora, lista final de status e motivos, regras de triagem, provedores de WhatsApp/e-mail/SMS/assinatura, prazo de retenção (parâmetros `retencao_*`) e hospedagem definitiva (projeto Supabase em sa-east-1).
+Colunas do relatório da Planium, modelos reais de declaração/termo/roteiro por operadora, lista final de status e motivos, regras de triagem, provedores de WhatsApp/e-mail/SMS/assinatura, prazo de retenção (parâmetros `retencao_*`) e hospedagem definitiva (passo a passo em "Deploy").
