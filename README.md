@@ -11,7 +11,7 @@ Stack: Next.js 16 (App Router) + TypeScript + Tailwind + componentes no padrão 
 | 1. Fundação | Modelo de dados, RLS, auditoria, seed, login e layout por perfil, testes de RLS | Concluída |
 | 2. Entrada e fila | Cadastro manual, importação, fila, ficha, transições | Concluída |
 | 3. Agenda e contato | Agenda, tentativas, dispensa, convites | Concluída |
-| 4. Entrevista e retificação | Roteiro, gravação, retificação, DLP/CID, Termo de CPT | A fazer |
+| 4. Entrevista e retificação | Roteiro, gravação, retificação, DLP/CID, Termo de CPT | Concluída |
 | 5. Assinatura | Página pública, código, evidências, PDF com hash, dossiê | A fazer |
 | 6. Comercial, indicadores, configurações | Painel, dashboard, telas de configuração e usuários | A fazer |
 | 7. Endurecimento | E2E completos, revisão de segurança, deploy | A fazer |
@@ -103,6 +103,16 @@ Leitura de planilha: usamos `exceljs` (xlsx) e `papaparse` (csv) em vez do Sheet
   - dispensa só com motivo ativo da lista e só onde a transição existe.
 - **Convites** (`src/lib/convites.ts`): WhatsApp com data, hora e link (ou aviso de ligação) e, para vídeo, e-mail com o link da reunião. Dependente sem contato recebe pelo contato do titular. Os textos avisam que haverá gravação e não levam dado de saúde nem status. Cada envio é registrado no log de auditoria.
 - **Notificações**: entrevistas do dia do usuário e alertas (assinatura concluída virá na Fase 5).
+
+## Entrevista, retificação e Termo de CPT
+
+- **Tela da entrevista** (`/beneficiarios/<id>/entrevista`, também pelo botão da ficha): roteiro da operadora ao lado da declaração, botão do Google Meet, "Iniciar entrevista", envio da gravação e detalhamento, "Concluir entrevista".
+- **Gravação**: vai direto do navegador para o bucket privado `gravacoes` (vídeo ou áudio, até 2 GB, sem sobrescrever). A conclusão (`concluir_entrevista`) exige o arquivo no Storage, no caminho do próprio beneficiário (RN17), e leva a "Em retificação". Ouvir/assistir abre por URL assinada de 5 minutos, com registro no log.
+- **Retificação** (`salvar_retificacao`): cada salvamento cria uma versão nova e completa da declaração; a original e as versões anteriores nunca mudam. Cada item alterado exige motivo e aceita o minuto da gravação (mm:ss); autor e data ficam registrados. Funciona com a entrevista iniciada, em retificação e aguardando assinatura; neste último caso cancela o link enviado e volta para "Em retificação" (RN05).
+- **Comparativo** original × versão atual, com destaque nos itens alterados, e histórico de todas as alterações.
+- **DLP**: busca de CID-10 por código ou nome (`/api/cid10`, sem acento). DLP com CID entra confirmada; sem CID fica a confirmar e não gera termo.
+- **Termo de CPT**: gerado no servidor em PDF (`@react-pdf/renderer`) a partir do modelo ativo da operadora, com as variáveis `{{nome}}`, `{{cpf}}`, `{{proposta}}`, `{{operadora}}` e `{{lista_dlp}}` (`src/lib/termo/montar.ts`). Um termo por versão, sempre sobre a mais recente e só com DLP confirmada (`registrar_termo_cpt`). O PDF fica em `documentos/<beneficiario_id>/`.
+- **Produção**: para arquivos grandes, trocar o envio simples pelo envio resumível (TUS) do Supabase Storage; o caminho e as regras de acesso continuam os mesmos.
 
 ## Integrações
 

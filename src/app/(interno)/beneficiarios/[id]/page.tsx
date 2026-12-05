@@ -6,7 +6,7 @@ import { criarClienteServidor } from "@/lib/supabase/server";
 import { formatarData, formatarDataHora } from "@/lib/formatacao/datas";
 import { formatarCpf } from "@/lib/regras/cpf";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Alert } from "@/components/ui/alert";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -107,7 +107,7 @@ async function Ficha({ id, usuario, cadastrado }: { id: string; usuario: Usuario
       .select("id, numero_versao, origem, respostas, anexo_path, criado_em, bloqueada, autor:criado_por(nome), modelo:modelo_id(perguntas)")
       .eq("beneficiario_id", id)
       .order("numero_versao"),
-    supabase.from("termo_cpt").select("id, criado_em, bloqueado").eq("beneficiario_id", id),
+    supabase.from("termo_cpt").select("id, criado_em, bloqueado").eq("beneficiario_id", id).order("criado_em", { ascending: false }),
     supabase.from("assinatura").select("id, status, email_usado, enviado_em, data_hora").eq("beneficiario_id", id).order("enviado_em", { ascending: false }),
     supabase.rpc("destinos_status", { p_beneficiario: id }),
     supabase.rpc("regras_triagem_atendidas", { p_beneficiario: id }),
@@ -259,6 +259,9 @@ async function Ficha({ id, usuario, cadastrado }: { id: string; usuario: Usuario
                       Abrir reunião
                     </a>
                   )}
+                  <Link className={buttonVariants({ size: "sm" })} href={`/beneficiarios/${b.id}/entrevista`}>
+                    Ir para a tela da entrevista
+                  </Link>
                   <FormReenviar entrevistaId={ativa.id} />
                   <FormRemarcar entrevistaId={ativa.id} beneficiarioId={b.id} dataAtual={isoParaLocalSaoPaulo(ativa.data_agendada)} canal={ativa.canal} />
                 </>
@@ -292,7 +295,14 @@ async function Ficha({ id, usuario, cadastrado }: { id: string; usuario: Usuario
       {noEscopo && (
         <>
           <Card>
-            <CardHeader><CardTitle>Declaração de saúde</CardTitle></CardHeader>
+            <CardHeader className="flex flex-row items-center justify-between gap-4">
+              <CardTitle>Declaração de saúde</CardTitle>
+              {original && (
+                <Link className={buttonVariants({ variant: "outline", size: "sm" })} href={`/beneficiarios/${b.id}/entrevista`}>
+                  Entrevista e retificação
+                </Link>
+              )}
+            </CardHeader>
             <CardContent className="flex flex-col gap-4">
               {!original ? (
                 modeloAtivo ? (
@@ -384,7 +394,14 @@ async function Ficha({ id, usuario, cadastrado }: { id: string; usuario: Usuario
                       <li key={e.id}>
                         {formatarDataHora(e.data_agendada)} · {e.canal === "video" ? "Vídeo" : "Ligação"} · {nomeDe(e.entrevistador)}
                         {e.cancelada ? ` · Cancelada (${CANCELAMENTO[e.motivo_cancelamento ?? ""] ?? ""})` : e.fim ? " · Realizada" : " · Agendada"}
-                        {e.gravacao_path ? " · com gravação" : ""}
+                        {e.gravacao_path ? (
+                          <>
+                            {" · "}
+                            <a className="text-primary hover:underline" href={`/beneficiarios/${b.id}/gravacao/${e.id}`} target="_blank" rel="noopener">
+                              gravação
+                            </a>
+                          </>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -396,7 +413,19 @@ async function Ficha({ id, usuario, cadastrado }: { id: string; usuario: Usuario
             <Card>
               <CardHeader><CardTitle>Termo de CPT e assinatura</CardTitle></CardHeader>
               <CardContent className="flex flex-col gap-2 text-sm">
-                {termos?.length ? termos.map((t) => <p key={t.id}>Termo gerado em {formatarDataHora(t.criado_em)}{t.bloqueado ? " (assinado)" : ""}</p>) : <Vazio texto="Sem termo de CPT." />}
+                {termos?.length ? (
+                  termos.map((t) => (
+                    <p key={t.id}>
+                      <a className="text-primary hover:underline" href={`/beneficiarios/${b.id}/termo/${t.id}`} target="_blank" rel="noopener">
+                        Termo de CPT
+                      </a>{" "}
+                      gerado em {formatarDataHora(t.criado_em)}
+                      {t.bloqueado ? " (assinado)" : ""}
+                    </p>
+                  ))
+                ) : (
+                  <Vazio texto="Sem termo de CPT." />
+                )}
                 {assinaturas?.map((a) => (
                   <p key={a.id}>
                     Envio para {a.email_usado} em {formatarDataHora(a.enviado_em)} · {a.status}
