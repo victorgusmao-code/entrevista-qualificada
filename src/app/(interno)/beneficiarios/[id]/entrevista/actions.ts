@@ -6,6 +6,11 @@ import { exigirPerfil } from "@/lib/auth/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { montarTextoTermo } from "@/lib/termo/montar";
 import { gerarPdfTermo } from "@/lib/termo/pdf";
+import { adapters } from "@/lib/adapters";
+import { declaracaoAtual } from "@/lib/assinatura/dados";
+import { gerarPdfDeclaracao } from "@/lib/assinatura/pdf-declaracao";
+import { gerarToken, hashToken } from "@/lib/assinatura/segredos";
+import { formatarDataHora } from "@/lib/formatacao/datas";
 
 export type EstadoAcao = { erro?: string; ok?: string };
 
@@ -138,4 +143,57 @@ export async function gerarTermoCpt(_: EstadoAcao, formData: FormData): Promise<
   if (error) return { erro: error.message };
   revalidar(id);
   return { ok: `Termo de CPT gerado sobre a versão ${decl.numero_versao} da declaração.` };
+}
+
+export async function enviarParaAssinatura(_: EstadoAcao, formData: FormData): Promise<EstadoAcao> {
+  await exigirPerfil("entrevistador", "gestao");
+  const id = String(formData.get("beneficiario_id"));
+  const email = String(formData.get("email") ?? "").trim();
+  const observacao = String(formData.get("observacao_troca") ?? "").trim();
+  if (!email) return { erro: "Informe o e-mail que vai receber o link." };
+  const supabase = await criarClienteServidor();
+
+  const atual = await declaracaoAtual(supabase, id);
+  if (!atual) return { erro: "Beneficiário fora do seu escopo." };
+  if (Object.keys(atual.dados.respostas).length === 0) {
+    return { erro: "Registre as respostas da declaração na retificação antes de enviar." };
+  }
+  const { data: termo } = await supabase.from("termo_cpt").select("pdf_path").eq("declaracao_id", atual.declaracaoId).maybeSingle();
+
+  const pdf = await gerarPdfDeclaracao(atual.dados);
+  const caminho = `${id}/declaracao-v${atual.dados.versao}-${crypto.randomUUID()}.pdf`;
+  const { error: erroUpload } = await supabase.storage.from("documentos").upload(caminho, pdf, { contentType: "application/pdf", upsert: false });
+  if (erroUpload) return { erro: "Não foi possível salvar o PDF da declaração." };
+  const documentos = [{ nome: `Declaração de saúde (versão ${atual.dados.versao})`, caminho }];
+  if (termo?.pdf_path) documentos.push({ nome: "Termo de Cobertura Parcial Temporária (CPT)", caminho: termo.pdf_path });
+
+  const token = gerarToken();
+  const { data, error } = await supabase.rpc("enviar_para_assinatura", {
+    p_beneficiario: id,
+    p_declaracao: atual.declaracaoId,
+    p_email: email,
+    p_observacao_troca: observacao || null,
+    p_token_hash: hashToken(token),
+    p_documentos: documentos,
+  });
+  if (error) return { erro: error.message };
+  const envio = data as { id: string; expira_em: string; troca_email: boolean };
+
+  const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  await adapters.email.enviarAoBeneficiario({
+    tipo: "link_assinatura",
+    para: email.toLowerCase(),
+    nome: atual.dados.nome,
+    link: `${base}/assinar/${token}`,
+    expiraEm: formatarDataHora(envio.expira_em),
+  });
+  await supabase.rpc("registrar_auditoria", {
+    p_acao: "enviar_assinatura",
+    p_entidade: "assinatura",
+    p_registro_id: envio.id,
+    p_detalhes: { troca_email: envio.troca_email },
+    p_ip: await ipAtual(),
+  });
+  revalidar(id);
+  return { ok: `Link de assinatura enviado para ${email.toLowerCase()}, válido até ${formatarDataHora(envio.expira_em)}.` };
 }

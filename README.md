@@ -12,7 +12,7 @@ Stack: Next.js 16 (App Router) + TypeScript + Tailwind + componentes no padrão 
 | 2. Entrada e fila | Cadastro manual, importação, fila, ficha, transições | Concluída |
 | 3. Agenda e contato | Agenda, tentativas, dispensa, convites | Concluída |
 | 4. Entrevista e retificação | Roteiro, gravação, retificação, DLP/CID, Termo de CPT | Concluída |
-| 5. Assinatura | Página pública, código, evidências, PDF com hash, dossiê | A fazer |
+| 5. Assinatura | Página pública, código, evidências, PDF com hash, dossiê | Concluída |
 | 6. Comercial, indicadores, configurações | Painel, dashboard, telas de configuração e usuários | A fazer |
 | 7. Endurecimento | E2E completos, revisão de segurança, deploy | A fazer |
 
@@ -113,6 +113,16 @@ Leitura de planilha: usamos `exceljs` (xlsx) e `papaparse` (csv) em vez do Sheet
 - **DLP**: busca de CID-10 por código ou nome (`/api/cid10`, sem acento). DLP com CID entra confirmada; sem CID fica a confirmar e não gera termo.
 - **Termo de CPT**: gerado no servidor em PDF (`@react-pdf/renderer`) a partir do modelo ativo da operadora, com as variáveis `{{nome}}`, `{{cpf}}`, `{{proposta}}`, `{{operadora}}` e `{{lista_dlp}}` (`src/lib/termo/montar.ts`). Um termo por versão, sempre sobre a mais recente e só com DLP confirmada (`registrar_termo_cpt`). O PDF fica em `documentos/<beneficiario_id>/`.
 - **Produção**: para arquivos grandes, trocar o envio simples pelo envio resumível (TUS) do Supabase Storage; o caminho e as regras de acesso continuam os mesmos.
+
+## Assinatura eletrônica e dossiê
+
+- **Envio** (tela da entrevista, card "Assinatura do beneficiário"): prévia da declaração que será assinada (só a versão final, sem comparativo) e do Termo de CPT, e-mail de destino (o da proposta ou, para dependente sem e-mail, o do titular). Trocar o e-mail exige observação sobre a formalização do titular e registra quem trocou e quando (RN12). Bloqueios: DLP a confirmar, termo não gerado quando há DLP confirmada, versão que não é a mais recente.
+- O envio (`enviar_para_assinatura`) gera o PDF da declaração, um token de uso único (só o hash SHA-256 vai para o banco), validade pelo parâmetro `validade_link_assinatura_horas`, cancela o link anterior e muda para "Aguardando assinatura". O e-mail sai pelo adapter, só com o link (RN09).
+- **Página pública** `/assinar/<token>` (sem login, pensada para celular): envia o código de 6 dígitos por SMS (adapter), confere o código (validade, tentativas e quantidade de envios configuráveis), mostra a declaração e o termo e colhe o aceite. Link vencido, cancelado, usado ou inválido mostra só "Link indisponível", sem status.
+- **Evidências**: IP, data e hora, navegador e dispositivo, geolocalização (se o beneficiário permitir), celular do código e hora da confirmação. O PDF assinado junta os documentos e uma página de evidências com o SHA-256 de cada original; o SHA-256 do arquivo final fica no banco.
+- **Conclusão** (`assinatura_concluir`, só o servidor): bloqueia declaração, termo e evidências (RN16), muda para "Concluída com CPT" ou "Concluída sem CPT", grava no histórico e no log e cria o alerta para o entrevistador (RN13).
+- **Dossiê** (`/beneficiarios/<id>/dossie`, Entrevistador e Gestão): cadastro, registro da entrevista, original × versão final, histórico de alterações, histórico de status, dados da assinatura, mais o PDF original anexado e os documentos assinados com a página de evidências. Todo download fica no log.
+- Para trocar pela Clicksign/ZapSign/D4Sign, implemente `AdapterAssinatura` em `src/lib/adapters`.
 
 ## Integrações
 

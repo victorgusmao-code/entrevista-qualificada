@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { FormConcluir, FormIniciar, FormRetificacao, FormTermo, Roteiro } from "./componentes";
+import { FormConcluir, FormEnvioAssinatura, FormIniciar, FormRetificacao, FormTermo, Roteiro } from "./componentes";
 
 type Pergunta = { id: string; texto: string; tipo: string };
 type Dlp = { descricao: string; cid10: string | null; confirmada: boolean };
@@ -35,6 +35,14 @@ type Declaracao = {
   }[];
 };
 
+const SITUACAO_ENVIO: Record<string, string> = {
+  enviada: "link enviado",
+  codigo_confirmado: "código confirmado",
+  assinada: "assinado",
+  cancelada: "cancelado",
+  expirada: "vencido",
+};
+
 const STATUS_RETIFICAVEIS = ["em_retificacao", "aguardando_assinatura"];
 
 function resposta(p: Pergunta | undefined, v: string | undefined) {
@@ -57,7 +65,7 @@ async function Tela({ id }: { id: string }) {
     }>();
   if (!b) notFound();
 
-  const [{ data: decls }, { data: entrevistas }, { data: roteiro }, { data: termos }] = await Promise.all([
+  const [{ data: decls }, { data: entrevistas }, { data: roteiro }, { data: termos }, { data: envios }, { data: contato }] = await Promise.all([
     supabase
       .from("declaracao")
       .select(
@@ -75,6 +83,12 @@ async function Tela({ id }: { id: string }) {
       .order("data_agendada", { ascending: false }),
     supabase.from("roteiro").select("itens").eq("operadora_id", b.proposta.operadora_id).eq("ativo", true).order("versao", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("termo_cpt").select("id, declaracao_id, criado_em, bloqueado").eq("beneficiario_id", id).order("criado_em", { ascending: false }),
+    supabase
+      .from("assinatura")
+      .select("id, status, email_usado, troca_email, observacao_troca, enviado_em, expira_em, data_hora, hash, pdf_assinado_path, enviado:enviado_por(nome)")
+      .eq("beneficiario_id", id)
+      .order("enviado_em", { ascending: false }),
+    supabase.rpc("contato_convite", { p_beneficiario: id }).maybeSingle<{ email: string | null }>(),
   ]);
 
   if (!decls || decls.length === 0) {
@@ -98,6 +112,17 @@ async function Tela({ id }: { id: string }) {
   const podeRetificar = !atual.bloqueada && (STATUS_RETIFICAVEIS.includes(b.status.codigo) || Boolean(emChamada));
   const termoAtual = termos?.find((t) => t.declaracao_id === atual.id);
   const temConfirmada = atual.dlp.some((d) => d.confirmada);
+  const assinada = envios?.find((a) => a.status === "assinada");
+  const ativo = envios?.find((a) => a.status === "enviada" || a.status === "codigo_confirmado");
+  const podeEnviar = !atual.bloqueada && ["em_retificacao", "aguardando_assinatura"].includes(b.status.codigo);
+  const pendenciaEnvio =
+    Object.keys(atual.respostas).length === 0
+      ? "Registre as respostas da declaração na retificação antes de enviar."
+      : atual.dlp.some((d) => !d.confirmada)
+        ? "Há DLP a confirmar: escolha o CID-10 ou remova antes de enviar."
+        : temConfirmada && !termoAtual
+          ? "Gere o Termo de CPT antes de enviar."
+          : null;
   const alteracoes = decls
     .flatMap((d) => d.alteracao_declaracao.map((a) => ({ ...a, versao: d.numero_versao })))
     .sort((x, y) => y.data_hora.localeCompare(x.data_hora));
@@ -220,6 +245,55 @@ async function Tela({ id }: { id: string }) {
               </TableRow>
             </TableBody>
           </Table>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Assinatura do beneficiário</CardTitle></CardHeader>
+        <CardContent className="grid gap-6 lg:grid-cols-2">
+          <div className="flex flex-col gap-3 text-sm">
+            {assinada ? (
+              <>
+                <p className="font-medium">Assinado em {formatarDataHora(assinada.data_hora)} por e-mail enviado a {assinada.email_usado}.</p>
+                <p className="break-all text-xs text-muted-foreground">SHA-256 do PDF assinado: {assinada.hash}</p>
+                <div className="flex flex-wrap gap-3">
+                  <a className={buttonVariants({ variant: "outline" })} href={`/beneficiarios/${id}/assinado`} target="_blank" rel="noopener">PDF assinado</a>
+                  <a className={buttonVariants({ variant: "outline" })} href={`/beneficiarios/${id}/dossie`} target="_blank" rel="noopener">Baixar dossiê</a>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-muted-foreground">O beneficiário vê só a declaração na versão {atual.numero_versao}{temConfirmada ? " e o Termo de CPT" : ""}, sem o comparativo.</p>
+                <a className="text-primary hover:underline" href={`/beneficiarios/${id}/previa-declaracao`} target="_blank" rel="noopener">
+                  Prévia da declaração que será assinada
+                </a>
+                {termoAtual && (
+                  <a className="text-primary hover:underline" href={`/beneficiarios/${id}/termo/${termoAtual.id}`} target="_blank" rel="noopener">
+                    Prévia do Termo de CPT
+                  </a>
+                )}
+              </>
+            )}
+            {envios && envios.length > 0 && (
+              <ul className="flex flex-col gap-1">
+                {envios.map((a) => (
+                  <li key={a.id} className="text-muted-foreground">
+                    {formatarDataHora(a.enviado_em)} · {a.email_usado}
+                    {a.troca_email ? ` (e-mail trocado: ${a.observacao_troca})` : ""} · {SITUACAO_ENVIO[a.status] ?? a.status}
+                    {a.status === "enviada" || a.status === "codigo_confirmado" ? ` até ${formatarDataHora(a.expira_em)}` : ""}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div>
+            {podeEnviar &&
+              (pendenciaEnvio ? (
+                <Alert>{pendenciaEnvio}</Alert>
+              ) : (
+                <FormEnvioAssinatura beneficiarioId={id} emailProposta={contato?.email ?? ""} reenvio={Boolean(ativo)} />
+              ))}
+          </div>
         </CardContent>
       </Card>
 

@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { FormularioAcao } from "@/components/formulario-acao";
 import { criarClienteNavegador } from "@/lib/supabase/browser";
 import { formatarCid } from "@/lib/termo/montar";
-import { concluirEntrevista, gerarTermoCpt, iniciarEntrevista, salvarRetificacao, type EstadoAcao } from "./actions";
+import { concluirEntrevista, enviarParaAssinatura, gerarTermoCpt, iniciarEntrevista, salvarRetificacao, type EstadoAcao } from "./actions";
 
 type Pergunta = { id: string; texto: string; tipo: string };
 type Dlp = { descricao: string; cid10: string | null; confirmada: boolean };
@@ -349,6 +349,41 @@ export function FormTermo({ beneficiarioId }: { beneficiarioId: string }) {
         <>
           <input type="hidden" name="beneficiario_id" value={beneficiarioId} />
           <Button type="submit" disabled={pendente}>{pendente ? "Gerando..." : "Gerar Termo de CPT"}</Button>
+        </>
+      )}
+    </FormularioAcao>
+  );
+}
+
+export function FormEnvioAssinatura({ beneficiarioId, emailProposta, reenvio }: { beneficiarioId: string; emailProposta: string; reenvio: boolean }) {
+  const [email, setEmail] = useState(emailProposta);
+  const trocou = email.trim().toLowerCase() !== emailProposta.trim().toLowerCase();
+  return (
+    <FormularioAcao acao={enviarParaAssinatura}>
+      {(pendente) => (
+        <>
+          <input type="hidden" name="beneficiario_id" value={beneficiarioId} />
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="email-assinatura">E-mail que recebe o link</Label>
+            <Input id="email-assinatura" name="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <span className="text-xs text-muted-foreground">E-mail da proposta: {emailProposta || "não informado"}</span>
+          </div>
+          {trocou && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="observacao-troca">Observação da troca de e-mail</Label>
+              <Textarea
+                id="observacao-troca"
+                name="observacao_troca"
+                rows={3}
+                placeholder="Como o titular formalizou a troca (ex.: e-mail de 05/12 autorizando o novo endereço)"
+                required
+              />
+            </div>
+          )}
+          <Button type="submit" disabled={pendente}>
+            {pendente ? "Enviando..." : reenvio ? "Reenviar link de assinatura" : "Enviar para assinatura"}
+          </Button>
+          {reenvio && <p className="text-xs text-muted-foreground">Um novo envio cancela o link anterior.</p>}
         </>
       )}
     </FormularioAcao>

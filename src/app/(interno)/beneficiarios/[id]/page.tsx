@@ -18,6 +18,13 @@ import { isoParaLocalSaoPaulo } from "@/lib/formatacao/datas";
 
 type Pergunta = { id: string; texto: string; tipo: string };
 const nomeDe = (v: unknown) => (v as { nome?: string } | null)?.nome ?? "";
+const SITUACAO_ENVIO: Record<string, string> = {
+  enviada: "link enviado",
+  codigo_confirmado: "código confirmado",
+  assinada: "assinado",
+  cancelada: "cancelado",
+  expirada: "vencido",
+};
 const RESULTADO: Record<string, string> = {
   sucesso: "Sucesso",
   sem_resposta: "Sem resposta",
@@ -426,9 +433,15 @@ async function Ficha({ id, usuario, cadastrado }: { id: string; usuario: Usuario
                 ) : (
                   <Vazio texto="Sem termo de CPT." />
                 )}
+                {assinaturas?.some((a) => a.status === "assinada") && (
+                  <div className="flex gap-3">
+                    <a className="text-primary hover:underline" href={`/beneficiarios/${b.id}/assinado`} target="_blank" rel="noopener">PDF assinado</a>
+                    <a className="text-primary hover:underline" href={`/beneficiarios/${b.id}/dossie`} target="_blank" rel="noopener">Dossiê</a>
+                  </div>
+                )}
                 {assinaturas?.map((a) => (
                   <p key={a.id}>
-                    Envio para {a.email_usado} em {formatarDataHora(a.enviado_em)} · {a.status}
+                    Envio para {a.email_usado} em {formatarDataHora(a.enviado_em)} · {SITUACAO_ENVIO[a.status] ?? a.status}
                     {a.data_hora ? ` · assinado em ${formatarDataHora(a.data_hora)}` : ""}
                   </p>
                 ))}
