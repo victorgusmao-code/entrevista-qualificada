@@ -31,3 +31,23 @@ describe("Datas", () => {
     expect(parseDataBr("2020-02-01")).toBeNull();
   });
 });
+
+import { localSaoPauloParaIso, isoParaLocalSaoPaulo, inicioDaSemana, intervaloSaoPaulo, hojeSaoPaulo, dataSaoPaulo } from "@/lib/formatacao/datas";
+
+describe("Datas da agenda (São Paulo)", () => {
+  it("converte o horário digitado em São Paulo para UTC e de volta", () => {
+    expect(localSaoPauloParaIso("2026-12-10T14:00")).toBe("2026-12-10T17:00:00.000Z");
+    expect(isoParaLocalSaoPaulo("2026-12-10T17:00:00.000Z")).toBe("2026-12-10T14:00");
+    expect(localSaoPauloParaIso("10/12/2026 14:00")).toBeNull();
+  });
+  it("semana começa na segunda", () => {
+    expect(inicioDaSemana("2026-12-05")).toBe("2026-11-30"); // sábado
+    expect(inicioDaSemana("2026-12-06")).toBe("2026-11-30"); // domingo
+    expect(inicioDaSemana("2026-12-07")).toBe("2026-12-07"); // segunda
+  });
+  it("dia de São Paulo vira à meia-noite local, não à meia-noite UTC", () => {
+    expect(intervaloSaoPaulo("2026-12-05", 1)).toEqual({ de: "2026-12-05T03:00:00.000Z", ate: "2026-12-06T03:00:00.000Z" });
+    expect(hojeSaoPaulo(new Date("2026-12-06T02:30:00Z"))).toBe("2026-12-05");
+    expect(dataSaoPaulo("2026-12-06T02:30:00Z")).toBe("2026-12-05");
+  });
+});

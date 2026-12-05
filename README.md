@@ -10,7 +10,7 @@ Stack: Next.js 16 (App Router) + TypeScript + Tailwind + componentes no padrão 
 |---|---|---|
 | 1. Fundação | Modelo de dados, RLS, auditoria, seed, login e layout por perfil, testes de RLS | Concluída |
 | 2. Entrada e fila | Cadastro manual, importação, fila, ficha, transições | Concluída |
-| 3. Agenda e contato | Agenda, tentativas, dispensa, convites | A fazer |
+| 3. Agenda e contato | Agenda, tentativas, dispensa, convites | Concluída |
 | 4. Entrevista e retificação | Roteiro, gravação, retificação, DLP/CID, Termo de CPT | A fazer |
 | 5. Assinatura | Página pública, código, evidências, PDF com hash, dossiê | A fazer |
 | 6. Comercial, indicadores, configurações | Painel, dashboard, telas de configuração e usuários | A fazer |
@@ -91,6 +91,18 @@ Leitura de planilha: usamos `exceljs` (xlsx) e `papaparse` (csv) em vez do Sheet
 - **Triagem**: regras ativas em `regra_triagem` (alguma resposta "sim", IMC mínimo, idade mínima) marcam `sugere_entrevista` ao cadastrar o beneficiário e ao registrar a declaração original. A ficha mostra quais regras foram atendidas.
 - **Ficha**: dados cadastrais, outros beneficiários da proposta, entrevistador (Gestão reatribui), mudança de status, declaração original (digitar ou anexar PDF, aberto por URL assinada de 2 minutos com auditoria), tentativas, entrevistas, termo/assinatura e histórico.
 - **Status**: só muda pela função `mudar_status`, que valida a transição e exige o registro que justifica a mudança (tentativa sem sucesso para "Sem contato", agendamento para "Agendada", dispensa para "Dispensada", entrevista com gravação para "Em retificação", envio para "Aguardando assinatura", assinatura para as conclusões, justificativa para "Ausência de elegibilidade" e "Reagendada ou ausente"). Abrir a ficha registra a visualização no log de auditoria.
+
+## Agenda, contato e dispensa
+
+- **Agenda** (`/agenda`): visão diária e semanal, minha agenda, da equipe (Gestão: todos) ou de um colega; criar, remarcar, cancelar e reenviar convite. Horários sempre em São Paulo.
+- **Ficha**: registrar tentativa de contato, agendar, remarcar, marcar ausência ou cancelamento e dispensar com motivo.
+- Regras no banco (funções `agendar_entrevista`, `remarcar_entrevista`, `cancelar_entrevista`, `registrar_tentativa`, `registrar_dispensa`), cada uma numa transação junto com a mudança de status:
+  - tentativa sem sucesso leva a "Sem contato";
+  - agendar exige data futura, link `https://` para vídeo, um só agendamento ativo e sem conflito com outra entrevista do entrevistador (parâmetro `duracao_entrevista_minutos`); atribui o entrevistador se ninguém tiver; só a Gestão agenda para outra pessoa;
+  - falta, pedido de nova data ou cancelamento levam a "Reagendada ou ausente" com o motivo no histórico;
+  - dispensa só com motivo ativo da lista e só onde a transição existe.
+- **Convites** (`src/lib/convites.ts`): WhatsApp com data, hora e link (ou aviso de ligação) e, para vídeo, e-mail com o link da reunião. Dependente sem contato recebe pelo contato do titular. Os textos avisam que haverá gravação e não levam dado de saúde nem status. Cada envio é registrado no log de auditoria.
+- **Notificações**: entrevistas do dia do usuário e alertas (assinatura concluída virá na Fase 5).
 
 ## Integrações
 

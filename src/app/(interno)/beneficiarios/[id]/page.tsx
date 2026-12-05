@@ -13,6 +13,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { atribuirEntrevistador } from "./actions";
 import { FormularioAnexarDeclaracao, FormularioDigitarDeclaracao, FormularioStatus } from "./formularios";
+import { FormAgendar, FormCancelar, FormDispensa, FormReenviar, FormRemarcar, FormTentativa } from "@/components/agenda/formularios";
+import { isoParaLocalSaoPaulo } from "@/lib/formatacao/datas";
 
 type Pergunta = { id: string; texto: string; tipo: string };
 const nomeDe = (v: unknown) => (v as { nome?: string } | null)?.nome ?? "";
@@ -89,6 +91,7 @@ async function Ficha({ id, usuario, cadastrado }: { id: string; usuario: Usuario
     { data: assinaturas },
     { data: destinos },
     { data: regras },
+    { data: motivos },
     { data: entrevistadores },
   ] = await Promise.all([
     supabase.from("beneficiario").select("id, nome, tipo").eq("proposta_id", b.proposta.id).neq("id", id).order("tipo", { ascending: false }),
@@ -98,7 +101,7 @@ async function Ficha({ id, usuario, cadastrado }: { id: string; usuario: Usuario
       .eq("beneficiario_id", id)
       .order("data_hora", { ascending: false }),
     supabase.from("tentativa_contato").select("id, canal, data_hora, resultado, motivo, autor:autor_id(nome)").eq("beneficiario_id", id).order("data_hora", { ascending: false }),
-    supabase.from("entrevista").select("id, canal, data_agendada, inicio, fim, cancelada, gravacao_path, entrevistador:entrevistador_id(nome)").eq("beneficiario_id", id).order("data_agendada", { ascending: false }),
+    supabase.from("entrevista").select("id, canal, data_agendada, inicio, fim, cancelada, motivo_cancelamento, link_reuniao, gravacao_path, entrevistador:entrevistador_id(nome)").eq("beneficiario_id", id).order("data_agendada", { ascending: false }),
     supabase
       .from("declaracao")
       .select("id, numero_versao, origem, respostas, anexo_path, criado_em, bloqueada, autor:criado_por(nome), modelo:modelo_id(perguntas)")
@@ -108,6 +111,7 @@ async function Ficha({ id, usuario, cadastrado }: { id: string; usuario: Usuario
     supabase.from("assinatura").select("id, status, email_usado, enviado_em, data_hora").eq("beneficiario_id", id).order("enviado_em", { ascending: false }),
     supabase.rpc("destinos_status", { p_beneficiario: id }),
     supabase.rpc("regras_triagem_atendidas", { p_beneficiario: id }),
+    supabase.from("motivo_dispensa").select("id, nome").eq("ativo", true).order("nome"),
     usuario.perfil === "gestao"
       ? supabase.from("usuario").select("id, nome, equipe").in("perfil", ["entrevistador", "gestao"]).eq("ativo", true).order("nome")
       : Promise.resolve({ data: null }),
@@ -119,6 +123,10 @@ async function Ficha({ id, usuario, cadastrado }: { id: string; usuario: Usuario
   }
 
   const original = declaracoes?.find((d) => d.numero_versao === 1);
+  const ativa = entrevistas?.find((e) => !e.cancelada && !e.fim);
+  const podeAgendar = !ativa && ["aguardando_contato", "sem_contato", "reagendada_ausente"].includes(b.status.codigo);
+  const podeDispensar = ["aguardando_contato", "sem_contato"].includes(b.status.codigo);
+  const CANCELAMENTO: Record<string, string> = { faltou: "faltou", pediu_nova_data: "pediu nova data", cancelada_equipe: "cancelada pela equipe" };
   const { data: modeloAtivo } = original
     ? { data: null }
     : await supabase
@@ -231,6 +239,56 @@ async function Ficha({ id, usuario, cadastrado }: { id: string; usuario: Usuario
         </div>
       </div>
 
+      {noEscopo && !b.status.final && (
+        <Card>
+          <CardHeader><CardTitle>Contato e agendamento</CardTitle></CardHeader>
+          <CardContent className="grid gap-8 lg:grid-cols-3">
+            <div className="flex flex-col gap-2">
+              <h3 className="font-medium">Registrar tentativa de contato</h3>
+              <FormTentativa beneficiarioId={b.id} />
+            </div>
+            <div className="flex flex-col gap-2">
+              {ativa ? (
+                <>
+                  <h3 className="font-medium">Entrevista agendada</h3>
+                  <p className="text-sm">
+                    {formatarDataHora(ativa.data_agendada)} · {ativa.canal === "video" ? "Vídeo" : "Ligação"} · {nomeDe(ativa.entrevistador)}
+                  </p>
+                  {ativa.link_reuniao && (
+                    <a className="text-sm text-primary hover:underline" href={ativa.link_reuniao} target="_blank" rel="noopener noreferrer">
+                      Abrir reunião
+                    </a>
+                  )}
+                  <FormReenviar entrevistaId={ativa.id} />
+                  <FormRemarcar entrevistaId={ativa.id} beneficiarioId={b.id} dataAtual={isoParaLocalSaoPaulo(ativa.data_agendada)} canal={ativa.canal} />
+                </>
+              ) : podeAgendar ? (
+                <>
+                  <h3 className="font-medium">Agendar entrevista</h3>
+                  <FormAgendar beneficiarioId={b.id} entrevistadores={entrevistadores ?? undefined} />
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">Sem agendamento a fazer neste status.</p>
+              )}
+            </div>
+            <div className="flex flex-col gap-2">
+              {ativa && (
+                <>
+                  <h3 className="font-medium">Ausência ou cancelamento</h3>
+                  <FormCancelar entrevistaId={ativa.id} beneficiarioId={b.id} />
+                </>
+              )}
+              {podeDispensar && motivos && (
+                <>
+                  <h3 className="font-medium">Dispensar entrevista</h3>
+                  <FormDispensa beneficiarioId={b.id} motivos={motivos} />
+                </>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {noEscopo && (
         <>
           <Card>
@@ -325,7 +383,7 @@ async function Ficha({ id, usuario, cadastrado }: { id: string; usuario: Usuario
                     {entrevistas.map((e) => (
                       <li key={e.id}>
                         {formatarDataHora(e.data_agendada)} · {e.canal === "video" ? "Vídeo" : "Ligação"} · {nomeDe(e.entrevistador)}
-                        {e.cancelada ? " · Cancelada" : e.fim ? " · Realizada" : " · Agendada"}
+                        {e.cancelada ? ` · Cancelada (${CANCELAMENTO[e.motivo_cancelamento ?? ""] ?? ""})` : e.fim ? " · Realizada" : " · Agendada"}
                         {e.gravacao_path ? " · com gravação" : ""}
                       </li>
                     ))}
