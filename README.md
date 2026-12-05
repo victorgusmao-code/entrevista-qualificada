@@ -9,7 +9,7 @@ Stack: Next.js 16 (App Router) + TypeScript + Tailwind + componentes no padrão 
 | Fase | Conteúdo | Situação |
 |---|---|---|
 | 1. Fundação | Modelo de dados, RLS, auditoria, seed, login e layout por perfil, testes de RLS | Concluída |
-| 2. Entrada e fila | Cadastro manual, importação, fila, ficha, transições | A fazer |
+| 2. Entrada e fila | Cadastro manual, importação, fila, ficha, transições | Concluída |
 | 3. Agenda e contato | Agenda, tentativas, dispensa, convites | A fazer |
 | 4. Entrevista e retificação | Roteiro, gravação, retificação, DLP/CID, Termo de CPT | A fazer |
 | 5. Assinatura | Página pública, código, evidências, PDF com hash, dossiê | A fazer |
@@ -72,6 +72,25 @@ Os testes de Vitest rodam contra o Supabase local (precisa de `npx supabase star
 - **Auditoria**: `log_auditoria` aceita apenas INSERT (trigger bloqueia UPDATE, DELETE e TRUNCATE inclusive para a service_role). Escritas nas tabelas sensíveis são registradas automaticamente, sem copiar o conteúdo de saúde. Visualizações e downloads são registrados pela aplicação com `registrar_auditoria()`.
 - **Storage**: buckets privados `gravacoes` e `documentos`, caminho `<beneficiario_id>/<arquivo>`, leitura só para quem pode ver a saúde do beneficiário, download por URL assinada (Fase 4/5).
 - **Login**: e-mail e senha individuais, cadastro público desativado, senha forte (10+ caracteres com maiúscula, minúscula e número), bloqueio após tentativas erradas, expiração por inatividade e 2FA TOTP habilitado no Auth. Prazos e limites ficam na tabela `parametro`.
+
+## Importação de planilha
+
+Tela **Importação** (Entrevistador e Gestão). Aceita `.xlsx` e `.csv` (separador `;` ou `,`, UTF-8 ou Latin-1), até 5 MB e 5.000 linhas. Há uma planilha modelo para baixar na própria tela.
+
+- Uma linha por beneficiário; linhas com o mesmo `numero_proposta` formam uma proposta.
+- Colunas reconhecidas e seus apelidos ficam em `src/lib/importacao/mapeamento.ts` (layout provisório: quando o relatório da Planium for definido, basta acrescentar os nomes das colunas dele ali).
+- Respostas da declaração original: uma coluna por pergunta, `decl_<id da pergunta>` (ex.: `decl_p1`). Sim/Não aceitam `Sim`, `S`, `X`, `Não`, `N`.
+- A prévia mostra os erros por linha. Linhas válidas são importadas mesmo que outras tenham erro, tudo numa transação (`registrar_propostas`). Proposta existente não é duplicada: só o beneficiário novo é acrescentado; quem já está cadastrado é ignorado.
+- Cada importação gera um lote com autor, data e quantidades.
+
+Leitura de planilha: usamos `exceljs` (xlsx) e `papaparse` (csv) em vez do SheetJS: a versão do SheetJS publicada no npm (0.18.5) tem vulnerabilidades conhecidas ao ler arquivos, e as versões corrigidas só são distribuídas pelo CDN do próprio SheetJS. A leitura fica isolada em `src/lib/importacao/ler.ts`, então a troca é simples se preferirem o SheetJS.
+
+## Fila, ficha e status
+
+- **Fila**: filtros por vigência, operadora, status, entrevistador, prazo (parados além de `dias_pendencia_parada`) e triagem, busca por nome, CPF ou proposta, 50 por página, ação **Assumir**.
+- **Triagem**: regras ativas em `regra_triagem` (alguma resposta "sim", IMC mínimo, idade mínima) marcam `sugere_entrevista` ao cadastrar o beneficiário e ao registrar a declaração original. A ficha mostra quais regras foram atendidas.
+- **Ficha**: dados cadastrais, outros beneficiários da proposta, entrevistador (Gestão reatribui), mudança de status, declaração original (digitar ou anexar PDF, aberto por URL assinada de 2 minutos com auditoria), tentativas, entrevistas, termo/assinatura e histórico.
+- **Status**: só muda pela função `mudar_status`, que valida a transição e exige o registro que justifica a mudança (tentativa sem sucesso para "Sem contato", agendamento para "Agendada", dispensa para "Dispensada", entrevista com gravação para "Em retificação", envio para "Aguardando assinatura", assinatura para as conclusões, justificativa para "Ausência de elegibilidade" e "Reagendada ou ausente"). Abrir a ficha registra a visualização no log de auditoria.
 
 ## Integrações
 

@@ -33,6 +33,6 @@ export function rotaInicial(perfil: Perfil): string {
 export function perfisDaRota(caminho: string): Perfil[] | null {
   const item = MENU.find((i) => caminho === i.href || caminho.startsWith(i.href + "/"));
   if (item) return item.perfis;
-  if (caminho.startsWith("/beneficiarios")) return ["entrevistador", "gestao"];
+  if (caminho.startsWith("/beneficiarios") || caminho.startsWith("/propostas")) return ["entrevistador", "gestao"];
   return null;
 }

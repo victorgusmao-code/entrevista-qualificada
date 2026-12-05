@@ -60,6 +60,8 @@ describe("Transições de status", () => {
 
   it("aceita transição permitida e grava histórico com autor", async () => {
     const db = await clienteComo("entrevistador");
+    const { data: motivo } = await db.from("motivo_dispensa").select("id").limit(1).single();
+    await db.from("dispensa").insert({ beneficiario_id: id, motivo_id: motivo!.id, autor_id: USUARIOS.entrevistador.id });
     const { error } = await db.rpc("mudar_status", { p_beneficiario: id, p_destino: "dispensada" });
     expect(error).toBeNull();
     const { data } = await db
