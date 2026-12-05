@@ -46,7 +46,7 @@ export async function proxy(request: NextRequest) {
   const limiteMin = Number(request.cookies.get(COOKIE_INATIVIDADE_MIN)?.value) || INATIVIDADE_PADRAO_MIN;
   const ultima = Number(request.cookies.get(COOKIE_ULTIMA_ATIVIDADE)?.value);
   if (ultima && agora - ultima > limiteMin * 60_000) {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = "?motivo=inatividade";

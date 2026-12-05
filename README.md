@@ -13,7 +13,7 @@ Stack: Next.js 16 (App Router) + TypeScript + Tailwind + componentes no padrão 
 | 3. Agenda e contato | Agenda, tentativas, dispensa, convites | Concluída |
 | 4. Entrevista e retificação | Roteiro, gravação, retificação, DLP/CID, Termo de CPT | Concluída |
 | 5. Assinatura | Página pública, código, evidências, PDF com hash, dossiê | Concluída |
-| 6. Comercial, indicadores, configurações | Painel, dashboard, telas de configuração e usuários | A fazer |
+| 6. Comercial, indicadores, configurações | Painel, dashboard, telas de configuração e usuários | Concluída |
 | 7. Endurecimento | E2E completos, revisão de segurança, deploy | A fazer |
 
 ## Rodando localmente
@@ -123,6 +123,17 @@ Leitura de planilha: usamos `exceljs` (xlsx) e `papaparse` (csv) em vez do Sheet
 - **Conclusão** (`assinatura_concluir`, só o servidor): bloqueia declaração, termo e evidências (RN16), muda para "Concluída com CPT" ou "Concluída sem CPT", grava no histórico e no log e cria o alerta para o entrevistador (RN13).
 - **Dossiê** (`/beneficiarios/<id>/dossie`, Entrevistador e Gestão): cadastro, registro da entrevista, original × versão final, histórico de alterações, histórico de status, dados da assinatura, mais o PDF original anexado e os documentos assinados com a página de evidências. Todo download fica no log.
 - Para trocar pela Clicksign/ZapSign/D4Sign, implemente `AdapterAssinatura` em `src/lib/adapters`.
+
+## Comercial, indicadores, configurações e usuários
+
+- **Painel comercial** (`/comercial`, perfis Comercial e Gestão): lê só a view `vw_andamento_comercial` (CPF mascarado, status, se houve CPT, datas), nunca dado de saúde. Filtros por operadora, status, vigência, corretor e busca por nome ou proposta, com paginação. **Exportar CSV** (`/comercial/exportar`) gera o arquivo com os mesmos filtros, em UTF-8 com BOM e ";" (abre direto no Excel), protegido contra injeção de fórmula, e registra a exportação no log.
+- **Indicadores** (`/indicadores`, só Gestão): volumes, taxas (conclusão, CPT, dispensa, ausência), tempos médios entre etapas, dispensas por motivo, CIDs mais frequentes, parados por status acima do limite de dias e desempenho por entrevistador. Filtros de vigência, operadora e entrevistador. Tudo vem da função `indicadores`, que recusa quem não é Gestão.
+- **Configurações** (`/configuracoes`, só Gestão):
+  - Operadoras: cadastro e, por operadora, editores da declaração de saúde, do modelo do Termo de CPT (com as variáveis) e do roteiro. Publicar cria uma nova versão e desativa a anterior; beneficiários já em andamento seguem com a versão que usaram.
+  - Status: nomes, cores, prazos e a matriz de transições permitidas. Código, status final e "conclusão com CPT" não mudam, e status não se apaga.
+  - Motivos de dispensa, regras de triagem (com recálculo da triagem de quem ainda não foi entrevistado) e parâmetros do sistema.
+- **Usuários** (`/usuarios`, só Gestão): criar (o sistema gera uma senha temporária que aparece uma vez), editar perfil e equipe, ativar e desativar. Desativar bloqueia o login na hora e mantém o histórico. As alterações recentes aparecem na própria tela, a partir do log.
+- "Sair" e a expiração por inatividade encerram só a sessão daquele navegador.
 
 ## Integrações
 

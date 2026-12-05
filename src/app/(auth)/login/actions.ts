@@ -77,7 +77,7 @@ export async function entrar(_: EstadoLogin, formData: FormData): Promise<Estado
 export async function sair() {
   const supabase = await criarClienteServidor();
   await supabase.rpc("registrar_auditoria", { p_acao: "logout", p_entidade: "sessao" });
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "local" });
   const jar = await cookies();
   jar.delete(COOKIE_ULTIMA_ATIVIDADE);
   redirect("/login");
